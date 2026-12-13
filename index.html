@@ -1,0 +1,140 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'"><title>光伏电站运行仿真 · 离线训练原型</title><style>
+:root{--ink:#142939;--sub:#496272;--line:#d8e4eb;--paper:#f3f7fa;--act:#087467;--blue:#275fbd;--sun:#9a5908;--cap:#955577}*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.55 system-ui,"Microsoft YaHei",sans-serif}main{max-width:1160px;margin:auto;padding:20px}header{background:#102b3e;color:white;border-radius:22px;padding:26px 30px 24px}h1{font-size:clamp(25px,4vw,40px);margin:5px 0;letter-spacing:.02em;line-height:1.15}h2{font-size:17px;margin:0 0 12px}p{margin:7px 0}.flag{font-size:12px;letter-spacing:.13em;color:#9de6d8;font-weight:bold}header p{color:#dcf0f6}.box,.metric{background:white;border:1px solid var(--line);border-radius:16px;padding:16px}.controls,.metrics,.lower{display:grid;gap:12px;margin-top:12px}.controls{grid-template-columns:1fr 1fr}.metrics{grid-template-columns:repeat(5,1fr)}.lower{grid-template-columns:1.1fr 1fr}.metric small,label,small{color:var(--sub)}.metric strong{font-size:clamp(23px,3vw,33px);display:block;line-height:1.2;font-variant-numeric:tabular-nums}.metric.act strong{color:var(--act)}.metric .unit{font-size:13px;font-weight:600}.row{display:flex;flex-wrap:wrap;gap:8px;align-items:end}.row>*{margin:0}.row label{display:grid;gap:4px}button,select,input{border:1px solid #acbfca;background:#fff;color:var(--ink);border-radius:8px;padding:8px 10px;font:inherit;min-height:42px}input{width:92px}button{cursor:pointer;font-weight:650}button.primary{background:#087467;color:white;border-color:#087467}button:disabled{opacity:.55;cursor:default}button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid #4681cd;outline-offset:2px}.chip{display:inline-block;padding:4px 9px;border-radius:99px;color:#0c514b;background:#dff4ef;font-weight:650}.chart{margin-top:12px}.chart h2{margin-bottom:4px}.legend{display:flex;gap:8px 16px;flex-wrap:wrap;font-size:13px;margin:8px 0}.legend span::before{content:"";display:inline-block;width:17px;border-top:3px solid var(--tone);vertical-align:middle;margin-right:5px}.legend .dash::before{border-top-style:dashed}svg{width:100%;height:auto;display:block;overflow:visible}.log{list-style:none;padding:0;margin:0;max-height:230px;overflow:auto}.log li{border-top:1px solid #e6edf1;padding:5px 0}.log time{color:#476274;font-variant-numeric:tabular-nums;font-weight:700;margin-right:8px}summary{cursor:pointer;font-weight:650}footer{color:var(--sub);font-size:12px;margin:16px 0 4px}.hint{color:var(--sub);font-size:13px}.statusline{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px}.error{color:#9d3030}.wide{min-width:160px}
+@media(max-width:850px){.controls,.lower{grid-template-columns:1fr}.metrics{grid-template-columns:repeat(3,1fr)}}@media(max-width:530px){main{padding:10px}.box,.metric{padding:11px}header{padding:19px 16px}.metrics{grid-template-columns:repeat(2,1fr);gap:7px}.metric.act{grid-column:span 2}.row{gap:6px}.chart svg text{font-size:17px}}
+</style></head><body><main>
+<header><div class="flag">离线操作台 / TRAINING SANDBOX</div><h1>光伏电站运行仿真</h1><p>看懂目标没追上时，究竟是云遮、限电，还是正常爬坡。</p><small style="color:#b3ceda">100 MW 虚构电站 · 20 分钟演练 · 不连接现场设备</small></header>
+<section class="controls" aria-label="控制区">
+<div class="box"><h2>01 · 选择场景</h2><div class="row"><label>训练场景<select id="scenario" class="wide"><option value="mixed">综合演练</option><option value="cloud">云遮过站</option><option value="cap">临时限电</option><option value="agc">AGC 指令阶跃</option></select></label><label>播放倍速<select id="speed"><option value="5">5×</option><option value="20">20×</option><option value="60" selected>60×</option></select></label></div><p id="sceneinfo" class="hint"></p><div class="row"><button class="primary" id="start">开始</button><button id="step">前进 30 秒</button><button id="skip">跳到下一事件</button><button id="reset">重置</button></div></div>
+<div class="box"><h2>02 · 模拟值班操作</h2><div class="row"><label>AGC 模式<select id="agc"><option value="on">投入</option><option value="off">退出</option></select></label><label>调度目标 MW<input id="target" type="number" min="0" max="100" step="0.5" placeholder="场景值"></label><label>限额 MW<input id="cap" type="number" min="0" max="100" step="0.5" placeholder="场景值"></label><label>手动出力 MW<input id="manual" type="number" min="0" max="100" step="0.5" value="65"></label></div><p id="setting" class="hint">目标和限额留空即沿用场景值；仅在 AGC 退出时使用手动出力。</p><div class="row"><button id="apply">应用设置</button><button id="clear">恢复场景设置</button></div></div>
+</section>
+<section class="metrics" aria-label="当前实时量">
+<div class="metric act"><small>实际出力</small><strong><span id="p"></span> <span class="unit">MW</span></strong></div><div class="metric"><small>调度目标</small><strong><span id="d"></span> <span class="unit">MW</span></strong></div><div class="metric"><small>可用功率</small><strong><span id="a"></span> <span class="unit">MW</span></strong></div><div class="metric"><small>限电上限</small><strong><span id="c"></span> <span class="unit">MW</span></strong></div><div class="metric"><small>目标 − 实际</small><strong><span id="gap"></span> <span class="unit">MW</span></strong></div>
+</section>
+<section class="box chart"><div class="statusline"><h2>03 · 有功趋势</h2><span id="clock" class="chip"></span><button id="download">导出演练 CSV</button></div><div class="legend"><span style="--tone:var(--act)">实际出力</span><span class="dash" style="--tone:var(--blue)">调度目标</span><span style="--tone:var(--sun)">可用功率</span><span class="dash" style="--tone:var(--cap)">限电上限</span></div><svg id="plot" viewBox="0 0 780 306" role="img" aria-label="模拟功率随演练时间变化，单位兆瓦"></svg><p><span class="chip" id="mode"></span></p><p id="why"></p></section>
+<section class="lower"><div class="box"><h2>04 · 事件记录</h2><ul id="events" class="log" aria-live="off"></ul></div><div class="box"><h2>05 · 值班先看什么</h2><p id="exercise"></p><details><summary>展开参考答案</summary><p id="answer"></p></details><details><summary>模型怎么计算</summary><p>正常目标取「调度指令、可用功率、限额」中的最小值。AGC 退出时改用手动设定代替调度指令。跟踪按 6 MW/分钟模拟，时间步长 5 秒；云遮或限额突然压低上限时，模型简化为立即截断。这些是训练参数，不是现场定值或考核标准。</p></details></div></section>
+<footer>v0.1 · 仅供操作员辨别有功跟踪场景，不含 AVC、潮流、保护或现场控制。刷新页面会清空本次演练。</footer>
+</main><script>(()=>{"use strict";
+const LIMIT=100, DT=5, END=1200, SLEW=6;
+const kinds={cloud:{title:"云遮过站",info:"调度目标保持 75 MW。第 4 分钟开始云遮，观察有功缺口是不是 AGC 故障。"},cap:{title:"临时限电",info:"第 4 分钟限额降到 52 MW，第 13 分钟恢复。看限额与调度目标谁先限制出力。"},agc:{title:"AGC 指令阶跃",info:"第 4 分钟目标由 55 升至 78 MW，第 12 分钟下调。看可用功率充足时为什么仍需要时间跟踪。"},mixed:{title:"综合演练",info:"先升目标，再遇云遮和限电。看限制原因如何切换。"}};
+const clip=(x,a,b)=>Math.min(b,Math.max(a,x));
+const cloud=t=>t<240?0:t<315?(t-240)/75:t<525?1:t<690?(690-t)/165:0;
+function inputs(k,t){
+ const sky=88+1.8*Math.sin(t/150);
+ const a=clip(sky-48*(k==="cloud"?cloud(t):k==="mixed"?cloud(t-120):0),0,LIMIT);
+ const d=k==="agc"?(t<240?55:t<720?78:58):k==="mixed"?(t<180?60:79):75;
+ const c=(k==="cap"&&t>=240&&t<780)?52:(k==="mixed"&&t>=660&&t<960)?56:LIMIT;
+ return {a,d,c};
+}
+function tick(k,t,previous,over){
+ const raw=inputs(k,t);
+ const d=over.target??raw.d,c=over.cap??raw.c,a=raw.a;
+ const ctl=over.agc?d:over.manual;
+ const want=Math.min(ctl,a,c), span=SLEW*DT/60;
+ const p=previous==null?want:Math.min(a,c,clip(want,previous-span,previous+span));
+ const gap=d-p; let mode;
+ if(!over.agc)mode="AGC 退出 · 手动";
+ else if(c<d-0.05&&c<=a)mode="限电上限约束";
+ else if(a<d-0.05&&a<c)mode="可用功率不足";
+ else if(Math.abs(gap)>0.06)mode="正在爬坡跟踪";
+ else mode="目标已跟踪";
+ return {t,a,d,c,p,want,gap,mode,ctl,agc:over.agc};
+}
+const defaults=()=>({agc:true,target:null,cap:null,manual:65});
+const pv={LIMIT,DT,END,SLEW,kinds,inputs,tick,defaults};
+if(typeof module==="object"&&module.exports)module.exports=pv;
+if(typeof window==="object")window.PV=pv;
+})();
+</script><script>(()=>{
+"use strict";
+const {DT,END,kinds,tick,defaults}=PV;
+const $=id=>document.getElementById(id);
+const ids=["scenario","speed","sceneinfo","agc","target","cap","manual","setting","p","d","a","c","gap","clock","plot","mode","why","events","exercise","answer","start","step","skip","download","apply","clear","reset"];
+const ui=Object.fromEntries(ids.map(id=>[id,$(id)]));
+const eventTimes={mixed:[180,360,435,645,660,810,960],cloud:[240,315,525,690],cap:[240,780],agc:[240,720]};
+const training={
+ mixed:["第 14 分钟，云已散了但出力还没回到调度目标，先看哪条线？","先比较限电上限和可用功率。限额比目标低且比可用功率低，此时先受限额约束，不宜把偏差直接归为 AGC 故障。"],
+ cloud:["调度目标没动，实际出力却随云遮下降，先看哪两个量？","先看可用功率和实际出力是否一起下降，再核对限额。可用功率低于目标且成为上限，不能仅凭偏差判断 AGC 故障。"],
+ cap:["可用功率仍高于 75 MW，实际出力为什么掉到 52 MW？","场景限额在第 4 分钟降为 52 MW；限额低于目标和可用功率，因此是限电上限，不是资源不足。"],
+ agc:["目标从 55 跳到 78 MW，实际没有马上到 78 MW，正常吗？","在本模型里，如果限额和可用功率都足够，出力仍按每分钟 6 MW 爬坡；23 MW 约需 3 分 50 秒。这不是现场统一定值。"]
+};
+let k,t,data,log,over,running,loop=null;
+const fmt=x=>x.toFixed(1);
+const clock=x=>[Math.floor(x/60),x%60].map(n=>String(n).padStart(2,"0")).join(":");
+function entry(msg){log.unshift([t,msg]);}
+function pause(){running=false;if(loop!=null){clearInterval(loop);loop=null;}}
+function fieldDefaults(){ui.target.value="";ui.cap.value="";ui.manual.value="65";ui.agc.value="on";ui.setting.className="hint";ui.setting.textContent="目标和限额留空即沿用场景值；仅在 AGC 退出时使用手动出力。";}
+function reset(){pause();k=ui.scenario.value;t=0;over=defaults();data=[tick(k,0,null,over)];log=[];fieldDefaults();entry("进入场景："+kinds[k].title);render();}
+function advance(seconds){
+ const end=Math.min(END,t+seconds);
+ while(t<end){
+  t+=DT;const prev=data.at(-1),n=tick(k,t,prev.p,over);data.push(n);
+  if(n.d!==prev.d)entry("调度目标 "+fmt(prev.d)+" → "+fmt(n.d)+" MW");
+  if(n.c!==prev.c)entry("限电上限 "+fmt(prev.c)+" → "+fmt(n.c)+" MW");
+  if(n.mode!==prev.mode)entry("状态："+n.mode);
+  if(t===END)entry("本轮演练结束");
+ }
+ if(t===END)pause();render();
+}
+function render(){
+ const n=data.at(-1);
+ for(const id of ["p","d","a","c","gap"])ui[id].textContent=fmt(n[id]);
+ ui.clock.textContent=clock(t)+" / 20:00";ui.mode.textContent=n.mode;
+ const m={
+  "AGC 退出 · 手动":"当前按手动设定 "+fmt(n.ctl)+" MW 模拟，仍受可用功率和限额限制；目标与实际的差值不是自动跟踪考核结果。",
+  "限电上限约束":"限额 "+fmt(n.c)+" MW 低于调度目标，先核对有功限额。限额解除后也要预留爬坡时间。",
+  "可用功率不足":"当前资源侧最多可发 "+fmt(n.a)+" MW。核对可用功率和限额，不要仅凭目标与实际的差值判断 AGC 故障。",
+  "正在爬坡跟踪":"当前限额和可用功率允许追踪目标。按模型爬坡速度调整，观察下一段时间目标与实际是否靠近。",
+  "目标已跟踪":"当前实际出力与调度目标基本一致。"
+ };
+ ui.why.textContent=m[n.mode];ui.sceneinfo.textContent=kinds[k].info;
+ [ui.exercise.textContent,ui.answer.textContent]=training[k];
+ ui.start.textContent=running?"暂停":t===END?"已结束":"开始";ui.start.disabled=t===END;ui.step.disabled=t===END;ui.skip.disabled=t===END;
+ ui.events.replaceChildren(...log.map(([s,msg])=>{const li=document.createElement("li");const tm=document.createElement("time");tm.textContent=clock(s);li.append(tm,document.createTextNode(msg));return li;}));
+ draw();
+}
+function draw(){
+ const ns="http://www.w3.org/2000/svg",x=s=>55+s/END*700,y=m=>268-m/100*237;
+ const add=(tag,attrs,body)=>{const e=document.createElementNS(ns,tag);for(const [key,val] of Object.entries(attrs))e.setAttribute(key,val);if(body!=null)e.textContent=body;ui.plot.append(e);};
+ ui.plot.replaceChildren();
+ for(let m=0;m<=100;m+=25){add("line",{x1:x(0),x2:x(END),y1:y(m),y2:y(m),stroke:"#d9e5eb"});add("text",{x:46,y:y(m)+5,"text-anchor":"end",fill:"#486373","font-size":13},String(m));}
+ for(let s=0;s<=END;s+=240){add("line",{x1:x(s),x2:x(s),y1:31,y2:268,stroke:"#e0e9ee"});add("text",{x:x(s),y:291,"text-anchor":"middle",fill:"#486373","font-size":13},clock(s));}
+ add("text",{x:16,y:18,fill:"#486373","font-size":12},"MW");
+ const ids=[["c","#955577","7 5"],["a","#9a5908",""],["d","#275fbd","5 4"],["p","#087467",""]];
+ for(const [id,color,dash] of ids){
+  const path=data.map((n,j)=>j===0?"M"+x(n.t)+","+y(n[id]):(id==="c"||id==="d"?"H"+x(n.t)+"V"+y(n[id]):"L"+x(n.t)+","+y(n[id]))).join(" ");
+  const n=data.at(-1);
+  add("path",{d:path,fill:"none",stroke:color,"stroke-width":id==="p"?3.5:2,"stroke-dasharray":dash,"stroke-linejoin":"round"});
+  add("circle",{cx:x(n.t),cy:y(n[id]),r:id==="p"?4.8:3,fill:color});
+ }
+}
+function report(msg,err){ui.setting.textContent=msg;ui.setting.className=err?"hint error":"hint";}
+function configure(clear){
+ if(clear){fieldDefaults();over=defaults();}else{
+  const read=id=>ui[id].value.trim()===""?null:Number(ui[id].value);
+  const target=read("target"),cap=read("cap"),manual=read("manual");
+  if([target,cap,manual].some(x=>x!==null&&(!Number.isFinite(x)||x<0||x>100))||["target","cap","manual"].some(x=>ui[x].validity.badInput)){
+   report("目标、限额和手动出力须在 0–100 MW 之间。设置未生效。",true);return;
+  }
+  over={target,cap,manual:manual??65,agc:ui.agc.value==="on"};
+ }
+ const prev=data.at(-1),n=tick(k,t,prev.p,over);
+ // Override the displayed command at the current time without adding a ramp step.
+ n.p=Math.min(prev.p,n.a,n.c);n.gap=n.d-n.p;
+ if(n.agc&&n.mode==="目标已跟踪"&&Math.abs(n.gap)>0.06)n.mode="正在爬坡跟踪";
+ if(n.agc&&n.mode==="正在爬坡跟踪"&&Math.abs(n.gap)<=0.06)n.mode="目标已跟踪";
+ data[data.length-1]=n;
+ entry(clear?"恢复场景设置":"应用设置：AGC "+(over.agc?"投入":"退出")+"；目标 "+(over.target??"场景值")+"；限额 "+(over.cap??"场景值")+"；手动 "+over.manual+" MW");
+ if(n.mode!==prev.mode)entry("状态："+n.mode);
+ report(clear?"已恢复场景设置。":"已应用。趋势继续沿模拟时间更新，点「前进 30 秒」查看响应。",false);render();
+}
+ui.start.onclick=()=>{if(running)pause();else{running=true;loop=setInterval(()=>advance(DT),Math.max(70,1000*DT/Number(ui.speed.value)));}render();};
+ui.speed.onchange=()=>{if(running){pause();ui.start.onclick();}};
+ui.step.onclick=()=>{pause();advance(30);};ui.skip.onclick=()=>{pause();advance((eventTimes[k].find(x=>x>t)??END)-t);};
+ui.reset.onclick=reset;ui.scenario.onchange=reset;ui.apply.onclick=()=>configure(false);ui.clear.onclick=()=>configure(true);
+ui.download.onclick=()=>{
+ const csv="\uFEFF时间(秒),实际(MW),调度目标(MW),可用功率(MW),限额(MW),目标-实际(MW),状态\n"+data.map(n=>[n.t,fmt(n.p),fmt(n.d),fmt(n.a),fmt(n.c),fmt(n.gap),n.mode].join(",")).join("\n");
+ const href=URL.createObjectURL(new Blob([csv],{type:"text/csv;charset=utf-8;"}));
+ const link=document.createElement("a");link.href=href;link.download="pv-training-"+k+".csv";document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(href),3000);
+};
+reset();
+})();</script></body></html>
